@@ -38,6 +38,7 @@ jobs:
       - name: Run Paper Bumper
         uses: Sqrilizz/paper-bumper@main
         with:
+          project-dir: example-plugin
           software: "paper"
           channel: "STABLE"
           auto-pr: "true"
