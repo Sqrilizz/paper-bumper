@@ -98,8 +98,6 @@ runs:
     - name: Run paper-bumper
       id: run_bumper
       shell: bash
-      env:
-        GITHUB_OUTPUT: ${{ github.output }}
       run: |
         CMD=("${{ github.action_path }}/target/release/paper-bumper" "run" "--project-dir" "${{ inputs.project-dir }}" "--software" "${{ inputs.software }}" "--channel" "${{ inputs.channel }}" "--timeout" "${{ inputs.timeout }}")
 

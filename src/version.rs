@@ -42,6 +42,27 @@ impl MinecraftVersion {
         }
     }
 
+    pub fn from_paper_artifact(input: &str) -> Self {
+        let base = input.split(".build.").next().unwrap_or(input);
+        let base = base
+            .strip_suffix("-R0.1-SNAPSHOT")
+            .unwrap_or(base);
+        Self::parse(base)
+    }
+
+    pub fn paper_api_version(&self, build_id: u64, channel: &str) -> String {
+        if self.numbers.first().copied().unwrap_or(0) >= 26 {
+            format!(
+                "{}.build.{}-{}",
+                self.raw,
+                build_id,
+                channel.to_lowercase()
+            )
+        } else {
+            format!("{}-R0.1-SNAPSHOT", self.raw)
+        }
+    }
+
     pub fn compute_api_version(&self) -> String {
         if self.numbers.is_empty() {
             return self.raw.clone();
@@ -100,6 +121,34 @@ mod tests {
         assert!(v4 < v3);
         assert!(v4 < v5);
         assert!(v5 < v3);
+    }
+
+    #[test]
+    fn test_paper_artifact_versions() {
+        assert_eq!(
+            MinecraftVersion::from_paper_artifact("26.3.build.277-stable").raw,
+            "26.3"
+        );
+        assert_eq!(
+            MinecraftVersion::from_paper_artifact("26.1.2.build.33-alpha").raw,
+            "26.1.2"
+        );
+        assert_eq!(
+            MinecraftVersion::from_paper_artifact("1.21.11-R0.1-SNAPSHOT").raw,
+            "1.21.11"
+        );
+        assert_eq!(
+            MinecraftVersion::parse("26.3").paper_api_version(277, "STABLE"),
+            "26.3.build.277-stable"
+        );
+        assert_eq!(
+            MinecraftVersion::parse("26.4").paper_api_version(71, "ALPHA"),
+            "26.4.build.71-alpha"
+        );
+        assert_eq!(
+            MinecraftVersion::parse("1.21.11").paper_api_version(120, "STABLE"),
+            "1.21.11-R0.1-SNAPSHOT"
+        );
     }
 
     #[test]

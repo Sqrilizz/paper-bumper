@@ -48,6 +48,7 @@ pub struct ServerBuild {
     pub build_id: String,
     pub download_url: String,
     pub jar_name: String,
+    pub api_version: String,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +140,19 @@ impl ApiClient {
         }
 
         versions.sort();
+        versions.dedup();
+
+        if channel == ReleaseChannel::Stable {
+            let mut latest_stable = Vec::new();
+            for version in versions.into_iter().rev() {
+                if self.get_paper_build(&version.raw, channel).await.is_ok() {
+                    latest_stable.push(version);
+                    break;
+                }
+            }
+            return Ok(latest_stable);
+        }
+
         Ok(versions)
     }
 
@@ -215,12 +229,15 @@ impl ApiClient {
             builds
                 .iter()
                 .find(|b| b.channel.as_deref() == Some("STABLE"))
-                .or_else(|| builds.first())
+                .context(format!(
+                    "No stable builds available for Paper version {}",
+                    version
+                ))?
         } else {
-            builds.first()
+            builds.first().context("Could not find a valid build")?
         };
 
-        let selected = target_build.context("Could not find a valid build")?;
+        let selected = target_build;
         let downloads = selected
             .downloads
             .as_ref()
@@ -234,10 +251,15 @@ impl ApiClient {
             .clone()
             .unwrap_or_else(|| format!("paper-{}-{}.jar", version, selected.id));
 
+        let build_channel = selected.channel.as_deref().unwrap_or("STABLE");
+        let api_version =
+            MinecraftVersion::parse(version).paper_api_version(selected.id, build_channel);
+
         Ok(ServerBuild {
             build_id: selected.id.to_string(),
             download_url: server_download.url.clone(),
             jar_name,
+            api_version,
         })
     }
 
@@ -278,6 +300,7 @@ impl ApiClient {
             build_id: latest_build,
             download_url,
             jar_name,
+            api_version: format!("{}-R0.1-SNAPSHOT", version),
         })
     }
 

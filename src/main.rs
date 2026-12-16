@@ -64,7 +64,7 @@ enum Commands {
         #[arg(short, long, default_value = "120")]
         timeout: u64,
 
-        #[arg(short, long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',')]
         commands: Vec<String>,
     },
     Run {
@@ -92,10 +92,10 @@ enum Commands {
         #[arg(short, long)]
         work_dir: Option<PathBuf>,
 
-        #[arg(short, long, default_value = "120")]
+        #[arg(long, default_value = "120")]
         timeout: u64,
 
-        #[arg(short, long, value_delimiter = ',')]
+        #[arg(long, value_delimiter = ',')]
         commands: Vec<String>,
     },
 }
@@ -190,7 +190,11 @@ async fn main() -> Result<()> {
                 }
             };
 
-            let modified = project.apply_version_update(&target)?;
+            let build = api
+                .get_build_info(server_software, &target.raw, release_channel)
+                .await?;
+
+            let modified = project.apply_version_update(&target, &build.api_version)?;
             println!("Updated {} files for version {}", modified.len(), target.raw);
         }
 
@@ -309,7 +313,7 @@ async fn main() -> Result<()> {
             }
 
             println!("Applying version update to project files...");
-            let modified_files = project.apply_version_update(&target)?;
+            let modified_files = project.apply_version_update(&target, &build.api_version)?;
 
             if !skip_build {
                 println!("Compiling plugin...");

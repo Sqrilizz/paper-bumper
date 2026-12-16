@@ -40,23 +40,24 @@ impl ProjectManager {
                 }
             }
             let re_paper = Regex::new(
-                r"(?m)^(?:paperVersion|paper_version)\s*=\s*([0-9\.]+)(?:-R0\.1-SNAPSHOT)?",
+                r"(?m)^(?:paperVersion|paper_version)\s*=\s*([0-9][^\s#]*)",
             )
             .expect("valid regex");
             if let Some(cap) = re_paper.captures(&content) {
                 if let Some(m) = cap.get(1) {
-                    return Ok(Some(MinecraftVersion::parse(m.as_str())));
+                    return Ok(Some(MinecraftVersion::from_paper_artifact(m.as_str())));
                 }
             }
         }
 
         let re_paper =
-            Regex::new(r"io\.papermc\.paper:paper-api:([0-9\.]+)(-R0\.1-SNAPSHOT)?")
+            Regex::new(r"io\.papermc\.paper:paper-api:([0-9][0-9A-Za-z.\-+]*)")
                 .expect("valid regex");
         let re_userdev =
-            Regex::new(r"paperweight\.userdev:paperweight-userdev:([0-9\.]+)").expect("valid regex");
+            Regex::new(r"paperweight\.userdev:paperweight-userdev:([0-9][0-9A-Za-z.\-+]*)")
+                .expect("valid regex");
         let re_paper_val =
-            Regex::new(r#"(?:val|var)\s+paperApiVersion\s*=\s*"([0-9\.]+)"#).expect("valid regex");
+            Regex::new(r#"(?:val|var)\s+paperApiVersion\s*=\s*"([^"]+)""#).expect("valid regex");
 
         for gradle_file in ["build.gradle.kts", "build.gradle"] {
             let path = self.root_dir.join(gradle_file);
@@ -64,17 +65,17 @@ impl ProjectManager {
                 let content = fs::read_to_string(&path).context("Failed to read build file")?;
                 if let Some(cap) = re_paper.captures(&content) {
                     if let Some(m) = cap.get(1) {
-                        return Ok(Some(MinecraftVersion::parse(m.as_str())));
+                        return Ok(Some(MinecraftVersion::from_paper_artifact(m.as_str())));
                     }
                 }
                 if let Some(cap) = re_userdev.captures(&content) {
                     if let Some(m) = cap.get(1) {
-                        return Ok(Some(MinecraftVersion::parse(m.as_str())));
+                        return Ok(Some(MinecraftVersion::from_paper_artifact(m.as_str())));
                     }
                 }
                 if let Some(cap) = re_paper_val.captures(&content) {
                     if let Some(m) = cap.get(1) {
-                        return Ok(Some(MinecraftVersion::parse(m.as_str())));
+                        return Ok(Some(MinecraftVersion::from_paper_artifact(m.as_str())));
                     }
                 }
             }
@@ -83,18 +84,18 @@ impl ProjectManager {
         let pom_path = self.root_dir.join("pom.xml");
         if pom_path.is_file() {
             let content = fs::read_to_string(&pom_path).context("Failed to read pom.xml")?;
-            let re_prop = Regex::new(r"<(?:minecraft\.version|paper\.version)>([0-9\.]+)</")
+            let re_prop = Regex::new(r"<(?:minecraft\.version|paper\.version)>([0-9][0-9A-Za-z.\-+]*)</")
                 .expect("valid regex");
             if let Some(cap) = re_prop.captures(&content) {
                 if let Some(m) = cap.get(1) {
-                    return Ok(Some(MinecraftVersion::parse(m.as_str())));
+                    return Ok(Some(MinecraftVersion::from_paper_artifact(m.as_str())));
                 }
             }
-            let re_dep = Regex::new(r"<artifactId>paper-api</artifactId>\s*<version>([0-9\.]+)-R0\.1-SNAPSHOT</version>")
+            let re_dep = Regex::new(r"<artifactId>paper-api</artifactId>\s*<version>([^<]+)</version>")
                 .expect("valid regex");
             if let Some(cap) = re_dep.captures(&content) {
                 if let Some(m) = cap.get(1) {
-                    return Ok(Some(MinecraftVersion::parse(m.as_str())));
+                    return Ok(Some(MinecraftVersion::from_paper_artifact(m.as_str())));
                 }
             }
         }
@@ -118,7 +119,11 @@ impl ProjectManager {
         Ok(None)
     }
 
-    pub fn apply_version_update(&self, new_version: &MinecraftVersion) -> Result<Vec<PathBuf>> {
+    pub fn apply_version_update(
+        &self,
+        new_version: &MinecraftVersion,
+        paper_api_version: &str,
+    ) -> Result<Vec<PathBuf>> {
         let mut modified_files = Vec::new();
         let target_ver = &new_version.raw;
         let api_ver = new_version.compute_api_version();
@@ -129,28 +134,28 @@ impl ProjectManager {
             let mut updated = original.clone();
             let patterns = [
                 (
-                    r"(?m)^(minecraftVersion\s*=\\s*).*$",
+                    r"(?m)^(minecraftVersion\s*=\s*).*$",
                     format!("${{1}}{}", target_ver),
                 ),
                 (
-                    r"(?m)^(minecraft_version\s*=\\s*).*$",
+                    r"(?m)^(minecraft_version\s*=\s*).*$",
                     format!("${{1}}{}", target_ver),
                 ),
                 (
-                    r"(?m)^(mcVersion\s*=\\s*).*$",
+                    r"(?m)^(mcVersion\s*=\s*).*$",
                     format!("${{1}}{}", target_ver),
                 ),
                 (
-                    r"(?m)^(mc_version\s*=\\s*).*$",
+                    r"(?m)^(mc_version\s*=\s*).*$",
                     format!("${{1}}{}", target_ver),
                 ),
                 (
-                    r"(?m)^(paperVersion\s*=\\s*).*$",
-                    format!("${{1}}{}-R0.1-SNAPSHOT", target_ver),
+                    r"(?m)^(paperVersion\s*=\s*).*$",
+                    format!("${{1}}{}", paper_api_version),
                 ),
                 (
-                    r"(?m)^(paper_version\s*=\\s*).*$",
-                    format!("${{1}}{}-R0.1-SNAPSHOT", target_ver),
+                    r"(?m)^(paper_version\s*=\s*).*$",
+                    format!("${{1}}{}", paper_api_version),
                 ),
             ];
             for (pat, repl) in patterns {
@@ -163,12 +168,13 @@ impl ProjectManager {
             }
         }
 
-        let re_paper = Regex::new(r"(io\.papermc\.paper:paper-api:)[0-9\.]+(-R0\.1-SNAPSHOT)?")
+        let re_paper = Regex::new(r"(io\.papermc\.paper:paper-api:)[0-9][0-9A-Za-z.\-+]*")
             .expect("valid regex");
-        let re_userdev = Regex::new(r"(paperweight\.userdev:paperweight-userdev:)[0-9\.]+")
-            .expect("valid regex");
+        let re_userdev =
+            Regex::new(r"(paperweight\.userdev:paperweight-userdev:)[0-9][0-9A-Za-z.\-+]*")
+                .expect("valid regex");
         let re_paper_val_update =
-            Regex::new(r#"((?:val|var)\s+paperApiVersion\s*=\s*")[0-9\.]+((\.build\.\+)?")"#)
+            Regex::new(r#"((?:val|var)\s+paperApiVersion\s*=\s*")[^"]*(")"#)
                 .expect("valid regex");
 
         for gradle_file in ["build.gradle.kts", "build.gradle"] {
@@ -177,13 +183,13 @@ impl ProjectManager {
                 let original = fs::read_to_string(&path)?;
                 let mut updated = original.clone();
                 updated = re_paper
-                    .replace_all(&updated, format!("${{1}}{}-R0.1-SNAPSHOT", target_ver))
+                    .replace_all(&updated, format!("${{1}}{}", paper_api_version))
                     .to_string();
                 updated = re_userdev
-                    .replace_all(&updated, format!("${{1}}{}", target_ver))
+                    .replace_all(&updated, format!("${{1}}{}", paper_api_version))
                     .to_string();
                 updated = re_paper_val_update
-                    .replace_all(&updated, format!("${{1}}{}${{2}}", target_ver))
+                    .replace_all(&updated, format!("${{1}}{}${{2}}", paper_api_version))
                     .to_string();
 
                 if updated != original {
@@ -197,17 +203,14 @@ impl ProjectManager {
         if pom_path.is_file() {
             let original = fs::read_to_string(&pom_path)?;
             let mut updated = original.clone();
-            let re_prop = Regex::new(r"(<(?:minecraft\.version|paper\.version)>)[0-9\.]+(</(?:minecraft\.version|paper\.version)>)").expect("valid regex");
+            let re_prop = Regex::new(r"(<(?:minecraft\.version|paper\.version)>)[^<]*(</(?:minecraft\.version|paper\.version)>)").expect("valid regex");
             updated = re_prop
                 .replace_all(&updated, format!("${{1}}{}${{2}}", target_ver))
                 .to_string();
 
-            let re_dep = Regex::new(r"(<artifactId>paper-api</artifactId>\s*<version>)[0-9\.]+(-R0\.1-SNAPSHOT)?(</version>)").expect("valid regex");
+            let re_dep = Regex::new(r"(<artifactId>paper-api</artifactId>\s*<version>)[^<]*(</version>)").expect("valid regex");
             updated = re_dep
-                .replace_all(
-                    &updated,
-                    format!("${{1}}{}-R0.1-SNAPSHOT${{3}}", target_ver),
-                )
+                .replace_all(&updated, format!("${{1}}{}${{2}}", paper_api_version))
                 .to_string();
 
             if updated != original {
